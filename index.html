@@ -354,7 +354,7 @@ table tr:hover td{background:#fafbfd;}
     <span style="font-weight:bold; font-size:16px;">لوحة التحكم</span>
     <div style="width:24px;"></div>
   </div>
-  
+
   <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 
   <aside class="sidebar" id="sidebar">
@@ -393,6 +393,7 @@ table tr:hover td{background:#fafbfd;}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+
 const SUPABASE_URL  = "https://msewuspuarnifzfvouik.supabase.co";
 const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1zZXd1c3B1YXJuaWZ6ZnZvdWlrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxNjU2NzAsImV4cCI6MjEwNzc0MTY3MH0.TrjVBM6PEfHsp9IXobJsFU7i9OGpY8J7GE-TOujMm4A";
 const BUCKET_NAME   = "lesson-plans";
@@ -414,7 +415,7 @@ const SECTIONS_LIST = [
 
 let currentUser  = null;
 let currentView  = 'overview';
-let charts = {}; 
+let charts = {};
 
 function $(id){ return document.getElementById(id); }
 function show(el){ el.style.display=''; }
@@ -496,30 +497,51 @@ function getStandardKey(classStr) {
   return `${grade}-${section}`;
 }
 
+function parseAssignedClasses(raw) {
+  let assigned = raw || [];
+  if (typeof assigned === 'string') {
+    if (assigned.startsWith('[') && assigned.endsWith(']')) {
+      try { assigned = JSON.parse(assigned); } catch(e) { assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean); }
+    } else if (assigned.startsWith('{') && assigned.endsWith('}')) {
+      assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
+    } else {
+      assigned = assigned.split(',').map(s => s.trim()).filter(Boolean);
+    }
+  }
+  return assigned;
+}
+
+function parseAssignedTeachers(raw) {
+  let assignedT = raw || [];
+  if (typeof assignedT === 'string') {
+    assignedT = assignedT.replace(/[{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
+  }
+  return assignedT;
+}
+
+/* ===== [FIX #1] getSectionFilterHTML — كانت مفقودة ===== */
+function getSectionFilterHTML() {
+  return `<select id="sectionFilter" onchange="filterTable()" style="max-width:250px; padding:10px; border:1px solid #ccc; border-radius:8px;">
+    <option value="">كل الشعب</option>
+    ${SECTIONS_LIST.map(s => `<option value="${s}">${s}</option>`).join('')}
+  </select>`;
+}
+/* ===== [/FIX #1] ===== */
+
 // دالة فلترة الطلاب حسب صلاحيات الأستاذ والموجه
 function filterStudentDataByRole(data) {
   if (!data) return [];
-  
+
   const uniqueData = Array.from(new Map(data.map(item => [`${item.full_name}-${item.class_name}`, item])).values());
 
   if (currentUser.role === 'admin') return uniqueData;
 
   if (currentUser.role === 'teacher') {
-    let assigned = currentUser.assigned_classes || [];
-    if (typeof assigned === 'string') {
-      if (assigned.startsWith('[') && assigned.endsWith(']')) {
-        try { assigned = JSON.parse(assigned); } catch(e) { assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean); }
-      } else if (assigned.startsWith('{') && assigned.endsWith('}')) {
-        assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-      } else {
-        assigned = assigned.split(',').map(s => s.trim()).filter(Boolean);
-      }
-    }
-    
+    const assigned = parseAssignedClasses(currentUser.assigned_classes);
     if (!Array.isArray(assigned) || assigned.length === 0) return [];
-    
+
     const assignedKeys = assigned.map(a => getStandardKey(String(a).trim()));
-    
+
     return uniqueData.filter(item => {
       const studentClass = item.class_name || (item.students && item.students.class_name);
       if (!studentClass) return false;
@@ -547,12 +569,9 @@ function filterStudentDataByRole(data) {
 function filterTeacherDataByRole(data) {
   if (!data) return [];
   if (currentUser.role !== 'supervisor') return data;
-  
-  let assignedT = currentUser.assigned_teachers || [];
-  if (typeof assignedT === 'string') {
-    assignedT = assignedT.replace(/[{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-  }
-  if (!Array.isArray(assignedT) || assignedT.length === 0) return data; 
+
+  const assignedT = parseAssignedTeachers(currentUser.assigned_teachers);
+  if (!Array.isArray(assignedT) || assignedT.length === 0) return data;
   return data.filter(item => assignedT.includes(item.id));
 }
 
@@ -599,7 +618,7 @@ function exportTableToCSV(filename) {
     if (i === 0 && cols[cols.length - 1].innerText.includes("إجراء")) limit--;
     if (i > 0 && rows[i].cells.length > 1 && rows[i].cells[rows[i].cells.length-1].querySelector("button")) limit--;
     for (let j = 0; j < limit; j++) {
-      let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, "").replace(/,/g, "،"); 
+      let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, "").replace(/,/g, "،");
       row.push('"' + data + '"');
     }
     csv.push(row.join(","));
@@ -611,6 +630,30 @@ function exportTableToCSV(filename) {
   downloadLink.click();
   toast('تم تصدير الملف بنجاح', 'success');
 }
+
+/* ===== [FIX #4] exportReportsToCSV — تُصدّر كل جداول التقرير ===== */
+function exportReportsToCSV(filename) {
+  const tables = document.querySelectorAll('#mainContent table');
+  if (!tables.length) { toast('لا يوجد جدول لتصديره', 'error'); return; }
+  let csv = [];
+  tables.forEach((table, idx) => {
+    if (idx > 0) csv.push('');
+    const rows = table.querySelectorAll('tr');
+    rows.forEach(row => {
+      const cols = row.querySelectorAll('td, th');
+      const line = [];
+      cols.forEach(c => line.push('"' + c.innerText.replace(/(\r\n|\n|\r)/gm, '').replace(/,/g, '،') + '"'));
+      csv.push(line.join(','));
+    });
+  });
+  const csvFile = new Blob(["\uFEFF" + csv.join("\n")], { type: 'text/csv;charset=utf-8;' });
+  const downloadLink = document.createElement("a");
+  downloadLink.href = URL.createObjectURL(csvFile);
+  downloadLink.download = filename + "_" + today() + ".csv";
+  downloadLink.click();
+  toast('تم تصدير الملف بنجاح', 'success');
+}
+/* ===== [/FIX #4] ===== */
 
 function showLanding(){ hide($('loginPage')); hide($('dashboard')); show($('landing')); window.scrollTo(0,0); }
 function showLogin(){ hide($('landing')); hide($('dashboard')); show($('loginPage')); }
@@ -628,7 +671,7 @@ async function handleLogin(e){
   const btn = $('loginBtn');
   const err = $('loginError');
   err.style.display='none';
-  btn.disabled = true; 
+  btn.disabled = true;
   btn.textContent='جاري الدخول...';
 
   const email = $('loginEmail').value.trim();
@@ -636,14 +679,14 @@ async function handleLogin(e){
 
   try {
     const loginPromise = sb.auth.signInWithPassword({ email, password });
-    const timeoutPromise = new Promise((_, reject) => 
+    const timeoutPromise = new Promise((_, reject) =>
       setTimeout(() => reject(new Error('انتهت مهلة الاتصال بالسيرفر. يرجى التحقق من الإنترنت والمحاولة مرة أخرى.')), 10000)
     );
 
     const { data, error } = await Promise.race([loginPromise, timeoutPromise]);
 
     if(error){ throw error; }
-    
+
     await loadUserAndDashboard(data.user);
 
   } catch (error) {
@@ -653,10 +696,10 @@ async function handleLogin(e){
     } else {
       errorMsg += error.message;
     }
-    
-    err.textContent = errorMsg; 
+
+    err.textContent = errorMsg;
     err.style.display='block';
-    btn.disabled = false; 
+    btn.disabled = false;
     btn.textContent='دخول';
   }
 }
@@ -667,29 +710,29 @@ async function loadUserAndDashboard(authUser){
   const btn = $('loginBtn');
   try {
     const profilePromise = sb.from('profiles').select('*').eq('id', authUser.id).single();
-    const timeoutPromise = new Promise((_, reject) => 
+    const timeoutPromise = new Promise((_, reject) =>
       setTimeout(() => reject(new Error('انتهت مهلة تحميل البيانات.')), 10000)
     );
 
     const { data: prof, error } = await Promise.race([profilePromise, timeoutPromise]);
 
-    if(error || !prof){ 
-      toast('لا يوجد بروفايل مرتبط بهذا الحساب.','error'); 
-      await sb.auth.signOut(); 
+    if(error || !prof){
+      toast('لا يوجد بروفايل مرتبط بهذا الحساب.','error');
+      await sb.auth.signOut();
       btn.disabled = false; btn.textContent='دخول';
-      return; 
+      return;
     }
-    
+
     currentUser = prof;
     if(prof.avatar_url) { $('uAvatar').innerHTML = `<img src="${prof.avatar_url}" style="width:100%;height:100%;object-fit:cover;">`; } else { $('uAvatar').textContent = (prof.full_name || 'U')[0]; }
     $('uName').textContent = prof.full_name || prof.email;
     $('uRole').textContent = roleLabel(prof.role);
-    
+
     showDashboard();
     buildNav();
     renderView('overview');
     loadNotifications();
-    
+
     btn.disabled = false; btn.textContent='دخول';
 
   } catch (error) {
@@ -709,7 +752,7 @@ async function loadUserAndDashboard(authUser){
       if(s.vision_text) $('site-vision').textContent = s.vision_text;
       if(s.mission_text) $('site-mission').textContent = s.mission_text;
     }
-    
+
     const { data: staff } = await sb.from('profiles').select('*').order('role').order('full_name');
     if(staff && staff.length > 0) {
       $('publicStaff').innerHTML = staff.map(s => `
@@ -741,7 +784,7 @@ function buildNav(){
     const links = [];
     links.push({ key:'overview',   label:'🏠 نظرة عامة' });
     links.push({ key:'notifications', label:'🔔 الإشعارات' });
-    
+
     if(currentUser.role === 'admin'){
       links.push({ key:'users',      label:'👥 إدارة الحسابات' });
       links.push({ key:'students',   label:'🎓 إدارة الطلاب' });
@@ -752,9 +795,9 @@ function buildNav(){
       links.push({ key:'reports',    label:'📊 التقارير الشهرية' });
       links.push({ key:'settings',   label:'⚙️ إعدادات الموقع' });
     }
-    
+
     if(currentUser.role === 'supervisor'){
-      const dept = currentUser.department || 'all'; 
+      const dept = currentUser.department || 'all';
       if (dept === 'all' || dept === 'students') {
         links.push({ key:'students',   label:'🎓 إدارة الطلاب' });
         links.push({ key:'studentAtt', label:'🎒 دوام الطلاب' });
@@ -766,14 +809,14 @@ function buildNav(){
       }
       links.push({ key:'reports',    label:'📊 التقارير الشهرية' });
     }
-    
+
     if(currentUser.role === 'teacher'){
       links.push({ key:'students',   label:'🎓 طلابي' });
       links.push({ key:'studentAtt', label:'🎒 دوام طلابي' });
       links.push({ key:'grades',     label:'📝 العلامات والمذاكرات' });
       links.push({ key:'myPlans',    label:'📄 دفتري' });
     }
-    
+
     const ul = $('navLinks');
     if(ul) ul.innerHTML = links.map(l => `<li><a data-view="${l.key}" onclick="renderView('${l.key}'); if(window.innerWidth <= 900) toggleSidebar();">${l.label}</a></li>`).join('');
   } catch(e) { console.error(e); }
@@ -814,7 +857,7 @@ async function renderView(key){
 
 async function renderOverview(){
   const main = $('mainContent');
-  const month = new Date().toISOString().slice(0, 7); 
+  const month = new Date().toISOString().slice(0, 7);
   const { count: cTeachers } = await sb.from('profiles').select('*',{count:'exact',head:true}).eq('role','teacher');
   const { count: cStudents } = await sb.from('students').select('*',{count:'exact',head:true});
   const { data: tAtt } = await sb.from('teacher_attendance').select('status').gte('date', month + '-01');
@@ -961,13 +1004,13 @@ async function createUser(){
   if (role === 'supervisor') { department = $('cuDept').value; scope = $('cuScope').value; }
   if(!full_name || !email || !password){ toast('املأ كل الحقول','error'); return; }
   if(password.length < 6){ toast('كلمة المرور 6 أحرف على الأقل','error'); return; }
-  const { data, error } = await sb.auth.signUp({ 
-    email, 
+  const { data, error } = await sb.auth.signUp({
+    email,
     password,
     options: { data: { full_name: full_name, role: role, department: department, scope: scope } }
   });
   if(error){ toast('فشل: '+error.message,'error'); return; }
-  closeModal(); toast('تم إنشاء الحساب بنجاح! قد تحتاج لتسجيل الدخول مجدداً.', 'success'); 
+  closeModal(); toast('تم إنشاء الحساب بنجاح! قد تحتاج لتسجيل الدخول مجدداً.', 'success');
   setTimeout(() => { window.location.reload(); }, 1500);
 }
 
@@ -975,22 +1018,9 @@ async function openEditUser(id) {
   const { data: user, error } = await sb.from('profiles').select('*').eq('id', id).single();
   if(error || !user) { toast('خطأ في جلب البيانات', 'error'); return; }
   const { data: allTeachers } = await sb.from('profiles').select('id, full_name').eq('role', 'teacher').order('full_name');
-  
-  let userClasses = user.assigned_classes || [];
-  if (typeof userClasses === 'string') {
-    if (userClasses.startsWith('[') && userClasses.endsWith(']')) {
-      try { userClasses = JSON.parse(userClasses); } catch(e) { userClasses = userClasses.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean); }
-    } else if (userClasses.startsWith('{') && userClasses.endsWith('}')) {
-      userClasses = userClasses.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-    } else {
-      userClasses = userClasses.split(',').map(s => s.trim()).filter(Boolean);
-    }
-  }
 
-  let userTeachers = user.assigned_teachers || [];
-  if (typeof userTeachers === 'string') {
-    userTeachers = userTeachers.replace(/[{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-  }
+  const userClasses  = parseAssignedClasses(user.assigned_classes);
+  const userTeachers = parseAssignedTeachers(user.assigned_teachers);
 
   let classesHtml = SECTIONS_LIST.map(c => `<label class="checkbox-item"><input type="checkbox" name="edit_classes" value="${c}" ${userClasses.includes(c) ? 'checked' : ''}> ${c}</label>`).join('');
   let teachersHtml = (allTeachers||[]).map(t => `<label class="checkbox-item"><input type="checkbox" name="edit_teachers" value="${t.id}" ${userTeachers.includes(t.id) ? 'checked' : ''}> ${esc(t.full_name)}</label>`).join('');
@@ -1031,9 +1061,9 @@ async function saveEditUser(id) {
   const name = $('edName').value.trim(), role = $('edRole').value;
   if(!name) { toast('الاسم مطلوب', 'error'); return; }
   let department = null, scope = 'all', assigned_classes = [], assigned_teachers = [];
-  if (role === 'teacher') { 
-    assigned_classes = Array.from(document.querySelectorAll('input[name="edit_classes"]:checked')).map(cb => cb.value.trim()); 
-  } 
+  if (role === 'teacher') {
+    assigned_classes = Array.from(document.querySelectorAll('input[name="edit_classes"]:checked')).map(cb => cb.value.trim());
+  }
   else if (role === 'supervisor') {
     department = $('edDept').value; scope = $('edScope').value;
     assigned_teachers = Array.from(document.querySelectorAll('input[name="edit_teachers"]:checked')).map(cb => cb.value);
@@ -1087,16 +1117,7 @@ async function renderStudents(){
 
   let assignedText = "";
   if (currentUser.role === 'teacher') {
-    let assigned = currentUser.assigned_classes || [];
-    if (typeof assigned === 'string') {
-      if (assigned.startsWith('[') && assigned.endsWith(']')) {
-        try { assigned = JSON.parse(assigned); } catch(e) { assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean); }
-      } else if (assigned.startsWith('{') && assigned.endsWith('}')) {
-        assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-      } else {
-        assigned = assigned.split(',').map(s => s.trim()).filter(Boolean);
-      }
-    }
+    const assigned = parseAssignedClasses(currentUser.assigned_classes);
     assignedText = Array.isArray(assigned) && assigned.length > 0 ? assigned.join(' | ') : 'لا يوجد شعب مخصصة';
   }
 
@@ -1137,6 +1158,39 @@ async function renderStudents(){
   `;
 }
 
+/* ===== [FIX #2] openStudentProfile — كانت مفقودة ===== */
+async function openStudentProfile(id, name, className){
+  openModal('<h3>جاري التحميل...</h3>');
+  const { data: att } = await sb.from('student_attendance').select('status').eq('student_id', id);
+  let p=0, a=0, l=0;
+  (att||[]).forEach(x => {
+    if(x.status==='present') p++;
+    else if(x.status==='absent') a++;
+    else if(x.status==='late') l++;
+  });
+  const { data: grades } = await sb.from('student_grades').select('*').eq('student_id', id).order('date', {ascending:false});
+  openModal(`
+    <h3>بطاقة الطالب: ${esc(name)}</h3>
+    <div class="view-field"><label>الصف والشعبة</label><p>${esc(className)}</p></div>
+    <div class="grid-3" style="margin-bottom:20px;">
+      <div class="stat" style="border-right-color:var(--success)"><div class="num" style="font-size:22px">${p}</div><div class="lbl">حاضر</div></div>
+      <div class="stat" style="border-right-color:var(--warn)"><div class="num" style="font-size:22px">${l}</div><div class="lbl">متأخر</div></div>
+      <div class="stat" style="border-right-color:var(--danger)"><div class="num" style="font-size:22px">${a}</div><div class="lbl">غائب</div></div>
+    </div>
+    <h4 style="color:var(--primary); margin-bottom:10px;">العلامات (${(grades||[]).length}):</h4>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead><tr><th>التاريخ</th><th>المادة</th><th>المذاكرة</th><th>الحالة</th><th>العلامة</th></tr></thead>
+        <tbody>
+          ${(grades||[]).map(g => `<tr><td>${fmt(g.date)}</td><td>${esc(g.subject)}</td><td>${esc(g.exam_name)}</td><td>${g.status==='submitted' ? '<span class="badge badge-success">تم التقديم</span>' : '<span class="badge badge-danger">لم يقدم</span>'}</td><td>${g.status==='submitted' ? `<b style="color:var(--success)">${esc(g.score)}</b>` : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">لا توجد علامات مسجلة</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    <div class="actions" style="margin-top:20px;"><button class="btn" style="background:#e2e8f0; color:#333;" onclick="closeModal()">إغلاق</button></div>
+  `);
+}
+/* ===== [/FIX #2] ===== */
+
 function openExcelUpload() {
   openModal(`<h3>رفع ملف إكسل</h3><div class="form-group"><input type="file" id="excelFile" accept=".xlsx, .xls, .csv" style="padding:10px; border:1px dashed #ccc;" /></div><div class="actions"><button class="btn" style="background:#e2e8f0; color:#333;" onclick="closeModal()">إلغاء</button><button class="btn btn-success" id="excelBtn" onclick="processExcel()">رفع</button></div>`);
 }
@@ -1165,16 +1219,7 @@ function openAddStudent(){
   try {
     let classOptions = "";
     if (currentUser.role === 'teacher') {
-      let assigned = currentUser.assigned_classes || [];
-      if (typeof assigned === 'string') {
-        if (assigned.startsWith('[') && assigned.endsWith(']')) {
-          try { assigned = JSON.parse(assigned); } catch(e) { assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean); }
-        } else if (assigned.startsWith('{') && assigned.endsWith('}')) {
-          assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-        } else {
-          assigned = assigned.split(',').map(s => s.trim()).filter(Boolean);
-        }
-      }
+      const assigned = parseAssignedClasses(currentUser.assigned_classes);
       if (!Array.isArray(assigned) || assigned.length === 0) {
         toast('ليس لديك شعب مخصصة. تواصل مع الإدارة.', 'error');
         return;
@@ -1294,29 +1339,145 @@ async function saveStudentAtt(studentId, status){
   toast('تم التسجيل', 'success'); renderStudentAtt();
 }
 
+/* ===== [FIX #3] renderReports — كانت مفقودة ===== */
+async function renderReports(){
+  if (currentUser.role === 'teacher') {
+    $('mainContent').innerHTML = '<div class="card"><div class="empty">ليس لديك صلاحية للوصول إلى التقارير</div></div>';
+    return;
+  }
+
+  const now = new Date();
+  const defaultMonth = now.toISOString().slice(0, 7);
+  const monthPicker = $('reportMonth');
+  const month = monthPicker ? monthPicker.value : defaultMonth;
+
+  const [y, m] = month.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-${String(lastDay).padStart(2, '0')}`;
+
+  const role = currentUser.role;
+  const dept = role === 'supervisor' ? (currentUser.department || 'all') : 'all';
+  const showTeachers = role === 'admin' || (role === 'supervisor' && (dept === 'all' || dept === 'teachers'));
+  const showStudents = role === 'admin' || (role === 'supervisor' && (dept === 'all' || dept === 'students'));
+
+  const { data: allTeachers } = await sb.from('profiles').select('id, full_name').eq('role', 'teacher').order('full_name');
+  const visibleTeachers = filterTeacherDataByRole(allTeachers || []);
+  const visibleTeacherIds = new Set(visibleTeachers.map(t => t.id));
+
+  const { data: allStudents } = await sb.from('students').select('id, full_name, class_name').order('class_name').order('full_name');
+  const visibleStudents = filterStudentDataByRole(allStudents || []);
+  const visibleStudentIds = new Set(visibleStudents.map(s => s.id));
+
+  const { data: tAttRaw } = await sb.from('teacher_attendance').select('*').gte('date', monthStart).lte('date', monthEnd);
+  const { data: sAttRaw } = await sb.from('student_attendance').select('*').gte('date', monthStart).lte('date', monthEnd);
+
+  const tAtt = (tAttRaw || []).filter(a => visibleTeacherIds.has(a.teacher_id));
+  const sAtt = (sAttRaw || []).filter(a => visibleStudentIds.has(a.student_id));
+
+  const tStats = {};
+  visibleTeachers.forEach(t => { tStats[t.id] = { name: t.full_name, present: 0, late: 0, absent: 0, total: 0 }; });
+  tAtt.forEach(a => {
+    const rec = tStats[a.teacher_id]; if (!rec) return;
+    if (a.status === 'present') rec.present++;
+    else if (a.status === 'late') rec.late++;
+    else if (a.status === 'absent') rec.absent++;
+    rec.total++;
+  });
+
+  const sStats = {};
+  visibleStudents.forEach(s => { sStats[s.id] = { name: s.full_name, class_name: s.class_name, present: 0, late: 0, absent: 0, total: 0 }; });
+  sAtt.forEach(a => {
+    const rec = sStats[a.student_id]; if (!rec) return;
+    if (a.status === 'present') rec.present++;
+    else if (a.status === 'late') rec.late++;
+    else if (a.status === 'absent') rec.absent++;
+    rec.total++;
+  });
+
+  const tTotals = { present: 0, late: 0, absent: 0, total: 0 };
+  Object.values(tStats).forEach(r => { tTotals.present+=r.present; tTotals.late+=r.late; tTotals.absent+=r.absent; tTotals.total+=r.total; });
+  const sTotals = { present: 0, late: 0, absent: 0, total: 0 };
+  Object.values(sStats).forEach(r => { sTotals.present+=r.present; sTotals.late+=r.late; sTotals.absent+=r.absent; sTotals.total+=r.total; });
+
+  const rate = (t) => t.total > 0 ? Math.round(((t.present + t.late) / t.total) * 100) : 0;
+  const tRate = rate(tTotals);
+  const sRate = rate(sTotals);
+
+  const monthLabel = new Date(y, m - 1, 1).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long' });
+
+  $('mainContent').innerHTML = `
+    <div class="page-head">
+      <div><h2>التقارير الشهرية</h2><p>${monthLabel}</p></div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <input type="month" id="reportMonth" value="${month}" onchange="renderReports()" style="padding:10px; border:1px solid #ccc; border-radius:8px;" />
+        <button class="btn" style="background:#fff; border:1px solid #ccc; color:#333;" onclick="exportReportsToCSV('التقرير_الشهري_${month}')">📥 تصدير</button>
+      </div>
+    </div>
+
+    ${showTeachers ? `
+      <div class="grid-4" style="margin-bottom:20px;">
+        <div class="stat"><div class="num">${tTotals.total}</div><div class="lbl">إجمالي تسجيلات الأساتذة</div></div>
+        <div class="stat" style="border-right-color:var(--success)"><div class="num">${tTotals.present}</div><div class="lbl">حضور الأساتذة</div></div>
+        <div class="stat" style="border-right-color:var(--warn)"><div class="num">${tTotals.late}</div><div class="lbl">تأخير الأساتذة</div></div>
+        <div class="stat" style="border-right-color:var(--danger)"><div class="num">${tTotals.absent}</div><div class="lbl">غياب الأساتذة</div></div>
+      </div>
+      <div class="card">
+        <h3>تقرير دوام الأساتذة — نسبة الحضور ${tRate}%</h3>
+        <table>
+          <thead><tr><th>الأستاذ</th><th>حاضر</th><th>متأخر</th><th>غائب</th><th>الإجمالي</th><th>نسبة الحضور</th></tr></thead>
+          <tbody>
+            ${visibleTeachers.map(t => {
+              const r = tStats[t.id];
+              const rr = r.total > 0 ? Math.round(((r.present + r.late) / r.total) * 100) : 0;
+              return `<tr><td>${esc(r.name)}</td><td><span class="badge badge-success">${r.present}</span></td><td><span class="badge badge-warn">${r.late}</span></td><td><span class="badge badge-danger">${r.absent}</span></td><td><b>${r.total}</b></td><td>${rr}%</td></tr>`;
+            }).join('') || '<tr><td colspan="6" class="empty">لا يوجد أساتذة</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    ` : ''}
+
+    ${showStudents ? `
+      <div class="grid-4" style="margin-bottom:20px;">
+        <div class="stat"><div class="num">${sTotals.total}</div><div class="lbl">إجمالي تسجيلات الطلاب</div></div>
+        <div class="stat" style="border-right-color:var(--success)"><div class="num">${sTotals.present}</div><div class="lbl">حضور الطلاب</div></div>
+        <div class="stat" style="border-right-color:var(--warn)"><div class="num">${sTotals.late}</div><div class="lbl">تأخير الطلاب</div></div>
+        <div class="stat" style="border-right-color:var(--danger)"><div class="num">${sTotals.absent}</div><div class="lbl">غياب الطلاب</div></div>
+      </div>
+      <div class="card">
+        <h3>تقرير دوام الطلاب — نسبة الحضور ${sRate}%</h3>
+        <table>
+          <thead><tr><th>الطالب</th><th>الصف</th><th>حاضر</th><th>متأخر</th><th>غائب</th><th>الإجمالي</th><th>نسبة الحضور</th></tr></thead>
+          <tbody>
+            ${visibleStudents.map(s => {
+              const r = sStats[s.id];
+              const rr = r.total > 0 ? Math.round(((r.present + r.late) / r.total) * 100) : 0;
+              return `<tr><td>${esc(r.name)}</td><td><span class="badge badge-info">${esc(r.class_name)}</span></td><td><span class="badge badge-success">${r.present}</span></td><td><span class="badge badge-warn">${r.late}</span></td><td><span class="badge badge-danger">${r.absent}</span></td><td><b>${r.total}</b></td><td>${rr}%</td></tr>`;
+            }).join('') || '<tr><td colspan="7" class="empty">لا يوجد طلاب</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    ` : ''}
+
+    ${!showTeachers && !showStudents ? '<div class="card"><div class="empty">لا توجد بيانات متاحة لعرضها</div></div>' : ''}
+  `;
+}
+/* ===== [/FIX #3] ===== */
+
 async function renderGrades(){
   const { data } = await sb.from('student_grades').select('*, students(full_name, class_name)').order('date', {ascending:false});
-  
+
   let filteredData = data || [];
 
   // 💡 فلترة العلامات للأستاذ (دون التأثير على بقية الصلاحيات)
   if (currentUser.role === 'teacher') {
-    let assigned = currentUser.assigned_classes || [];
-    if (typeof assigned === 'string') {
-      if (assigned.startsWith('[') && assigned.endsWith(']')) {
-        try { assigned = JSON.parse(assigned); } catch(e) { assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean); }
-      } else if (assigned.startsWith('{') && assigned.endsWith('}')) {
-        assigned = assigned.replace(/[\[\]{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-      } else {
-        assigned = assigned.split(',').map(s => s.trim()).filter(Boolean);
-      }
-    }
-    
+    const assigned = parseAssignedClasses(currentUser.assigned_classes);
+
     if (!Array.isArray(assigned) || assigned.length === 0) {
       filteredData = [];
     } else {
       const assignedKeys = assigned.map(a => getStandardKey(String(a).trim()));
-      
+
       filteredData = filteredData.filter(g => {
         if (!g.students || !g.students.class_name) return false;
         const studentKey = getStandardKey(g.students.class_name);
@@ -1375,7 +1536,7 @@ function toggleGradeScore(){ $('scoreInputs').style.display = $('grStatus').valu
 async function saveGrade(){
   const student_id = $('grStudent').value, subject = $('grSubject').value.trim(), exam_name = $('grExamName').value.trim();
   const date = $('grDate').value, status = $('grStatus').value;
-  
+
   let score = '0';
   if (status === 'submitted') {
     const scoreValue = $('grScore').value.trim();
@@ -1385,7 +1546,7 @@ async function saveGrade(){
   }
 
   if(!subject || !exam_name){ toast('املأ الحقول', 'error'); return; }
-  
+
   const { error } = await sb.from('student_grades').insert({ student_id, subject, exam_name, date, status, score, recorded_by: currentUser.id });
   if(error){ toast('فشل', 'error'); return; }
   closeModal(); toast('تم الحفظ', 'success'); renderGrades();
@@ -1409,10 +1570,7 @@ async function renderPlans(){
 
   let filteredPlans = data || [];
   if (currentUser.role === 'supervisor') {
-    let assignedT = currentUser.assigned_teachers || [];
-    if (typeof assignedT === 'string') {
-      assignedT = assignedT.replace(/[{}"']/g, '').split(',').map(s => s.trim()).filter(Boolean);
-    }
+    const assignedT = parseAssignedTeachers(currentUser.assigned_teachers);
     if (Array.isArray(assignedT) && assignedT.length > 0) {
       filteredPlans = filteredPlans.filter(p => assignedT.includes(p.teacher_id));
     }
@@ -1458,7 +1616,7 @@ async function openPlanReview(planId){
 
   openModal(`
     <h3>مراجعة دفتر التحضير</h3>
-    
+
     <div class="grid-2">
       <div class="view-field"><label>المادة</label><p>${esc(data.subject || '—')}</p></div>
       <div class="view-field"><label>الوحدة</label><p>${esc(data.unit || '—')}</p></div>
@@ -1480,7 +1638,7 @@ async function openPlanReview(planId){
     ${data.admin_notes && isSupervisor ? `<p style="font-size:13px; color:#555; margin-bottom:10px; background:#f1f5f9; padding:8px; border-radius:5px;"><b>ملاحظات المدير السابقة:</b> ${esc(data.admin_notes)}</p>` : ''}
 
     <hr style="border:0; border-top:1px solid #eee; margin:20px 0;">
-    
+
     <div class="form-group">
       <label>القرار</label>
       <select id="prStatus">
@@ -1507,26 +1665,26 @@ async function savePlanReview(planId, isSupervisor, teacherId){
   const notes = $('prNotes').value.trim();
   const updates = { status: status };
   if(isSupervisor) { updates.supervisor_notes = notes; } else { updates.admin_notes = notes; }
-  
+
   const { error } = await sb.from('lesson_plans').update(updates).eq('id', planId);
   if(error){ toast('فشل الحفظ: '+error.message,'error'); return; }
-  
+
   if (status === 'rejected' || status === 'approved') {
     const titleMsg = status === 'rejected' ? 'تم رفض دفتر التحضير' : 'تم قبول دفتر التحضير';
     const roleStr = isSupervisor ? 'الموجه' : 'المدير';
-    const msg = status === 'rejected' 
+    const msg = status === 'rejected'
       ? `تم رفض دفتر التحضير الخاص بك من قبل ${roleStr}. يرجى مراجعة الملاحظات.`
       : `تم قبول واعتماد دفتر التحضير الخاص بك من قبل ${roleStr}.`;
-      
+
     await sb.from('notifications').insert({
       user_id: teacherId,
       title: titleMsg,
       message: msg
     });
   }
-  
-  closeModal(); 
-  toast('تم حفظ المراجعة بنجاح','success'); 
+
+  closeModal();
+  toast('تم حفظ المراجعة بنجاح','success');
   renderPlans();
 }
 
@@ -1562,7 +1720,7 @@ function openAddPlan(){
     <div class="form-group"><label>قفل الدرس</label><textarea id="upClosure" rows="2" placeholder="كيف سيتم إنهاء الدرس وتلخيصه؟"></textarea></div>
     <div class="form-group"><label>وسائل مستخدمة</label><input id="upMaterials" placeholder="سبورة، كتاب، أوراق عمل..." /></div>
     <div class="form-group"><label>ملاحظات</label><input id="upNotes" placeholder="أي ملاحظات إضافية" /></div>
-    
+
     <div class="actions"><button class="btn" style="background:#e2e8f0; color:#333;" onclick="closeModal()">إلغاء</button><button class="btn btn-primary" onclick="savePlan()">حفظ التحضير</button></div>
   `);
 }
@@ -1580,12 +1738,12 @@ async function savePlan(){
   const closure = $('upClosure').value.trim();
   const materials = $('upMaterials').value.trim();
   const notes = $('upNotes').value.trim();
-  
+
   if(!subject || !title || !objectives || !activities) { toast('يرجى ملء المادة، العنوان، الأهداف، وسير الدرس', 'error'); return; }
 
-  const { error } = await sb.from('lesson_plans').insert({ 
-    teacher_id: currentUser.id, 
-    plan_date: date, 
+  const { error } = await sb.from('lesson_plans').insert({
+    teacher_id: currentUser.id,
+    plan_date: date,
     subject: subject,
     unit: unit,
     lesson_title: title,
@@ -1625,7 +1783,7 @@ async function openEditPlan(id) {
     <div class="form-group"><label>قفل الدرس</label><textarea id="edClosure" rows="2">${esc(data.lesson_closure || '')}</textarea></div>
     <div class="form-group"><label>وسائل مستخدمة</label><input id="edMaterials" value="${esc(data.materials_used || '')}" /></div>
     <div class="form-group"><label>ملاحظات</label><input id="edNotes" value="${esc(data.teacher_notes || '')}" /></div>
-    
+
     <div class="actions"><button class="btn" style="background:#e2e8f0; color:#333;" onclick="closeModal()">إلغاء</button><button class="btn btn-success" onclick="updatePlan(${id})">حفظ التعديلات</button></div>
   `);
 }
@@ -1646,12 +1804,12 @@ async function updatePlan(id) {
 
   if(!subject || !title || !objectives || !activities) { toast('يرجى ملء المادة، العنوان، الأهداف، وسير الدرس', 'error'); return; }
 
-  const updates = { 
-    plan_date: date, 
-    subject, unit, lesson_title: title, grade, section, teaching_method: method, 
+  const updates = {
+    plan_date: date,
+    subject, unit, lesson_title: title, grade, section, teaching_method: method,
     objectives, activities, lesson_closure: closure, materials_used: materials, teacher_notes: notes,
-    status: 'pending', 
-    supervisor_notes: null, 
+    status: 'pending',
+    supervisor_notes: null,
     admin_notes: null
   };
 
@@ -1683,32 +1841,14 @@ async function openViewMyPlan(id){
     <div class="view-field"><label>ملاحظاتك</label><p>${esc(data.teacher_notes || '—')}</p></div>
 
     <hr style="border:0; border-top:1px solid #eee; margin:20px 0;">
-    <h4 style="margin-bottom:10px;">حالة المراجعة: ${statusBadge(data.status)}</h4>
-    ${data.supervisor_notes ? `<div class="view-field" style="background:#fef3c7; border-color:#fde68a;"><label style="color:#92400e">ملاحظات الموجه</label><p>${esc(data.supervisor_notes)}</p></div>` : ''}
-    ${data.admin_notes ? `<div class="view-field" style="background:#dcfce7; border-color:#bbf7d0;"><label style="color:#166534">ملاحظات المدير</label><p>${esc(data.admin_notes)}</p></div>` : ''}
+
+    <div class="view-field"><label>ملاحظات الموجّه</label><p>${esc(data.supervisor_notes || '—')}</p></div>
+    <div class="view-field"><label>ملاحظات الإدارة</label><p>${esc(data.admin_notes || '—')}</p></div>
+
     <div class="actions"><button class="btn" style="background:#e2e8f0; color:#333;" onclick="closeModal()">إغلاق</button></div>
   `);
 }
 
-async function renderReports(){
-  const month = new Date().toISOString().slice(0, 7); 
-  const { data: tAtt } = await sb.from('teacher_attendance').select('*').gte('date', month + '-01');
-  const { data: sAtt } = await sb.from('student_attendance').select('*').gte('date', month + '-01');
-  let tP=0, tA=0, tL=0; (tAtt||[]).forEach(a => { if(a.status === 'present') tP++; else if(a.status === 'absent') tA++; else if(a.status === 'late') tL++; });
-  let sP=0, sA=0, sL=0; (sAtt||[]).forEach(a => { if(a.status === 'present') sP++; else if(a.status === 'absent') sA++; else if(a.status === 'late') sL++; });
-
-  $('mainContent').innerHTML = `
-    <div class="page-head"><div><h2>التقارير الشهرية</h2><p>${month}</p></div></div>
-    <h3 style="color:var(--primary); margin-bottom:15px;">👨‍🏫 الأساتذة</h3>
-    <div class="grid-3" style="margin-bottom:30px;"><div class="stat"><div class="num" style="color:var(--success)">${tP}</div><div class="lbl">حاضر</div></div><div class="stat"><div class="num" style="color:var(--warn)">${tL}</div><div class="lbl">متأخر</div></div><div class="stat"><div class="num" style="color:var(--danger)">${tA}</div><div class="lbl">غائب</div></div></div>
-    <h3 style="color:var(--primary); margin-bottom:15px;">🎒 الطلاب</h3>
-    <div class="grid-3"><div class="stat" style="border-right-color:var(--success)"><div class="num" style="color:var(--success)">${sP}</div><div class="lbl">حاضر</div></div><div class="stat" style="border-right-color:var(--warn)"><div class="num" style="color:var(--warn)">${sL}</div><div class="lbl">متأخر</div></div><div class="stat" style="border-right-color:var(--danger)"><div class="num" style="color:var(--danger)">${sA}</div><div class="lbl">غائب</div></div></div>
-  `;
-}
-
-function getSectionFilterHTML() {
-  return `<select id="sectionFilter" onchange="filterTable()" style="padding:10px; border:1px solid #ccc; border-radius:8px; flex-grow:1; max-width:250px;"><option value="">جميع الشعب</option>${SECTIONS_LIST.map(s => `<option value="${s}">${s}</option>`).join('')}</select>`;
-}
 </script>
 </body>
 </html>
